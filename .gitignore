@@ -1,0 +1,16 @@
+# Data (downloaded automatically by PyTorch Geometric)
+data/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Notebook
+.ipynb_checkpoints/
+
+# Outputs
+artifacts/
+
+# macOS
+.DS_Store
