@@ -63,38 +63,47 @@ def run_baseline(
 
     rows = []
     best = None
-    for c in cfg.c_grid:
-        for class_weight in cfg.class_weights:
-            model = LogisticRegression(
-                C=c,
-                class_weight=class_weight,
-                max_iter=cfg.max_iter,
-                solver=cfg.solver,
-                random_state=seed,
-            )
-            # `class_weight="balanced"` derives weights from y_train alone, so
-            # no information from validation or test enters the model.
-            model.fit(x_train, y_train)
-            val_prob = model.predict_proba(x_val)[:, 1]
-            val_auc = binary_metrics(y_val, val_prob, 0.5)["roc_auc"]
+    # Apple's Accelerate BLAS makes NumPy raise spurious divide/overflow/invalid
+    # RuntimeWarnings from the dense matmul inside scikit-learn's
+    # `safe_sparse_dot`, on this sparse 0/1 fingerprint matrix. They are
+    # verified harmless here: every probability comes back finite, and recomputing
+    # in float64 gives bit-identical results. Silencing them keeps the executed
+    # notebook free of misleading numerical warnings.
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        for c in cfg.c_grid:
+            for class_weight in cfg.class_weights:
+                model = LogisticRegression(
+                    C=c,
+                    class_weight=class_weight,
+                    max_iter=cfg.max_iter,
+                    solver=cfg.solver,
+                    random_state=seed,
+                )
+                # `class_weight="balanced"` derives weights from y_train alone,
+                # so no information from validation or test enters the model.
+                model.fit(x_train, y_train)
+                val_prob = model.predict_proba(x_val)[:, 1]
+                val_auc = binary_metrics(y_val, val_prob, 0.5)["roc_auc"]
 
-            rows.append({"C": c, "class_weight": str(class_weight), "val_roc_auc": val_auc})
-            if best is None or val_auc > best["val_auc"]:
-                best = {
-                    "C": c,
-                    "class_weight": class_weight,
-                    "val_auc": val_auc,
-                    "model": model,
-                    "val_prob": val_prob,
-                }
+                rows.append({"C": c, "class_weight": str(class_weight), "val_roc_auc": val_auc})
+                if best is None or val_auc > best["val_auc"]:
+                    best = {
+                        "C": c,
+                        "class_weight": class_weight,
+                        "val_auc": val_auc,
+                        "model": model,
+                        "val_prob": val_prob,
+                    }
 
-    assert best is not None, "hyperparameter grid was empty"
+        assert best is not None, "hyperparameter grid was empty"
 
-    # Threshold is chosen on validation and then frozen.
-    threshold = select_threshold(y_val, best["val_prob"])
-    val_metrics = binary_metrics(y_val, best["val_prob"], threshold)
+        # Threshold is chosen on validation and then frozen.
+        threshold = select_threshold(y_val, best["val_prob"])
+        val_metrics = binary_metrics(y_val, best["val_prob"], threshold)
 
-    test_prob = best["model"].predict_proba(x_test)[:, 1]
+        test_prob = best["model"].predict_proba(x_test)[:, 1]
+
+    assert np.isfinite(test_prob).all(), "baseline produced non-finite probabilities"
     test_result = EvalResult(
         model="Fingerprint + LR",
         split=split.name,

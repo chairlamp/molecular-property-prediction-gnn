@@ -52,8 +52,12 @@ and Apple MPS measured ~36x slower than CPU on this workload.
 ## Reproducibility
 
 Fixed seed **42** for the random split, the baseline and dataset preparation; GNN seeds **0, 1, 2**. Every
-hyperparameter is in [`src/config.py`](src/config.py), the single source of truth. Two independent executions
-of the full pipeline produced bit-identical metrics.
+hyperparameter is in [`src/config.py`](src/config.py), the single source of truth.
+
+Re-executing the notebook reproduces it **byte for byte**, apart from the wall-clock timestamps Jupyter
+records: two consecutive full runs produced identical outputs, including identical rendered figures. So
+`git diff notebook.ipynb` after a re-run shows timing metadata and nothing else, which makes "re-run it and
+compare" a usable check rather than a wall of noise.
 
 The scaffold split is also seeded: scaffold groups larger than half a held-out subset go to training, and the
 remaining groups are shuffled under seed 42 before filling train, validation and test (Yang et al., 2019).

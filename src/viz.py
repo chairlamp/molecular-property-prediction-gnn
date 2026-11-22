@@ -1,10 +1,12 @@
-"""All figures for the report: molecules, distributions, curves, confusion matrices.
+"""All rendering for the report: tables, molecules, distributions, curves, matrices.
 
 Keeping every rendering function here means the analysis modules stay free of
-plotting code, and the notebook can call one function per figure.
+presentation code, and the notebook can call one function per figure.
 """
 
 from __future__ import annotations
+
+import hashlib
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -31,6 +33,23 @@ BOND_STYLE = {
     Chem.BondType.TRIPLE: (3.6, "-"),
     Chem.BondType.AROMATIC: (2.0, "--"),
 }
+
+
+def show_table(frame: pd.DataFrame):
+    """Render a DataFrame without its index, deterministically.
+
+    A bare pandas `Styler` writes a freshly randomised table id and its own
+    object address into the notebook on every execution. The content is
+    identical but the file is not, so re-running an executed notebook produces
+    a large diff that hides whether anything actually changed. Deriving the id
+    from the content and returning rendered HTML keeps an executed notebook
+    byte-reproducible, which is what makes "re-run it and compare" a usable
+    check.
+    """
+    from IPython.display import HTML
+
+    digest = hashlib.sha1(frame.to_csv(index=False).encode()).hexdigest()[:10]
+    return HTML(frame.style.hide(axis="index").set_uuid(digest).to_html())
 
 
 def molecule_grid(
