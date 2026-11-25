@@ -7,7 +7,7 @@ each column through its own trainable embedding table and sum the results,
 which is the encoding used by the OGB reference GNNs.
 
 Embeddings were chosen over one-hot vectors because the atom-feature columns
-together span 187 categories; one-hot would give a sparse 187-dimensional input
+together span 177 categories; one-hot would give a sparse 177-dimensional input
 that the first linear layer has to compress anyway, while embeddings learn that
 compression directly and keep every column's codes unordered.
 """
