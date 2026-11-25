@@ -14,3 +14,6 @@ artifacts/
 
 # macOS
 .DS_Store
+
+# Assignment brief - lecturer material, kept locally, never published
+ass3.pdf
