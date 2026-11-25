@@ -1,0 +1,132 @@
+{
+ "per_run": [
+  {
+   "split": "random",
+   "seed": 0,
+   "best_epoch": 6,
+   "best_val_auc": 0.9074,
+   "train_auc": 0.9489,
+   "threshold": 0.32,
+   "n_epochs_run": 31,
+   "roc_auc": 0.8954,
+   "pr_auc": 0.9609,
+   "accuracy": 0.8475,
+   "sensitivity": 0.9022,
+   "specificity": 0.6714,
+   "f1": 0.9002
+  },
+  {
+   "split": "random",
+   "seed": 1,
+   "best_epoch": 27,
+   "best_val_auc": 0.9063,
+   "train_auc": 0.9681,
+   "threshold": 0.29,
+   "n_epochs_run": 52,
+   "roc_auc": 0.8995,
+   "pr_auc": 0.9631,
+   "accuracy": 0.8678,
+   "sensitivity": 0.9556,
+   "specificity": 0.5857,
+   "f1": 0.9168
+  },
+  {
+   "split": "random",
+   "seed": 2,
+   "best_epoch": 18,
+   "best_val_auc": 0.912,
+   "train_auc": 0.941,
+   "threshold": 0.14,
+   "n_epochs_run": 43,
+   "roc_auc": 0.8881,
+   "pr_auc": 0.962,
+   "accuracy": 0.8508,
+   "sensitivity": 0.96,
+   "specificity": 0.5,
+   "f1": 0.9076
+  },
+  {
+   "split": "scaffold",
+   "seed": 0,
+   "best_epoch": 18,
+   "best_val_auc": 0.9516,
+   "train_auc": 0.9569,
+   "threshold": 0.42,
+   "n_epochs_run": 43,
+   "roc_auc": 0.8869,
+   "pr_auc": 0.9667,
+   "accuracy": 0.8716,
+   "sensitivity": 0.9091,
+   "specificity": 0.7037,
+   "f1": 0.9205
+  },
+  {
+   "split": "scaffold",
+   "seed": 1,
+   "best_epoch": 32,
+   "best_val_auc": 0.9573,
+   "train_auc": 0.9684,
+   "threshold": 0.37,
+   "n_epochs_run": 57,
+   "roc_auc": 0.9123,
+   "pr_auc": 0.979,
+   "accuracy": 0.848,
+   "sensitivity": 0.8843,
+   "specificity": 0.6852,
+   "f1": 0.9049
+  },
+  {
+   "split": "scaffold",
+   "seed": 2,
+   "best_epoch": 60,
+   "best_val_auc": 0.947,
+   "train_auc": 0.9765,
+   "threshold": 0.56,
+   "n_epochs_run": 85,
+   "roc_auc": 0.8638,
+   "pr_auc": 0.9582,
+   "accuracy": 0.8243,
+   "sensitivity": 0.8554,
+   "specificity": 0.6852,
+   "f1": 0.8884
+  }
+ ],
+ "final_losses": [
+  {
+   "split": "random",
+   "seed": 0,
+   "final_train": 0.0937,
+   "final_val": 0.346
+  },
+  {
+   "split": "random",
+   "seed": 1,
+   "final_train": 0.089,
+   "final_val": 0.4039
+  },
+  {
+   "split": "random",
+   "seed": 2,
+   "final_train": 0.1197,
+   "final_val": 0.3155
+  },
+  {
+   "split": "scaffold",
+   "seed": 0,
+   "final_train": 0.1072,
+   "final_val": 0.2064
+  },
+  {
+   "split": "scaffold",
+   "seed": 1,
+   "final_train": 0.0855,
+   "final_val": 0.294
+  },
+  {
+   "split": "scaffold",
+   "seed": 2,
+   "final_train": 0.072,
+   "final_val": 0.3002
+  }
+ ]
+}

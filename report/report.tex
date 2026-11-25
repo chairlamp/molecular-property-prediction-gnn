@@ -1,0 +1,630 @@
+% ENG2440 Assignment 3 - Molecular property prediction with graph neural networks
+% Build:  tectonic report.tex
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=1.5cm,top=1.3cm,bottom=1.5cm,includefoot]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{wrapfig}
+\usepackage{etoolbox}
+\usepackage[font=footnotesize,labelfont=bf,skip=2.2pt]{caption}
+\definecolor{linkblue}{rgb}{0.05,0.25,0.55}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=linkblue]{hyperref}
+
+% ---------------------------------------------------------------- identity ---
+\newcommand{\studentname}{Aschalew Mathewos Damtew}
+\newcommand{\studentid}{25011094}
+% Set a repository URL here to show it on page 1 and in the footer.
+% Leave empty if you are not submitting a repository link.
+\newcommand{\repourl}{}
+
+% ------------------------------------------------------------------ layout ---
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{1.9pt}
+\titlespacing*{\section}{0pt}{5.5pt}{2pt}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{}
+\setlist[itemize]{leftmargin=1.1em,topsep=1pt,itemsep=1pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.3em,topsep=1pt,itemsep=1.5pt,parsep=0pt}
+\renewcommand{\arraystretch}{1.06}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\scriptsize ENG2440 A3 $\bullet$ \studentname, \studentid
+  \ifdefempty{\repourl}{}{\ $\bullet$ \url{\repourl}}}
+\fancyfoot[R]{\scriptsize\thepage}
+
+\newcommand{\smi}[1]{{\footnotesize\texttt{#1}}}
+\newcommand{\lead}[1]{\textbf{#1}}
+
+% ======================================================================= doc ==
+\begin{document}
+
+{\LARGE\bfseries Molecular property prediction with graph neural networks\par}
+\vspace{1pt}
+{\large Blood--brain barrier penetration: fingerprint baseline, molecular graphs and
+scaffold-aware evaluation\par}
+\vspace{2pt}
+{\small ENG2440 Assignment 3 \quad$\bullet$\quad \studentname \quad$\bullet$\quad \studentid\par}
+\ifdefempty{\repourl}{}{%
+{\small Supporting material (executed \texttt{notebook.ipynb}, \texttt{src/} package, README,
+\texttt{requirements.txt}): \url{\repourl}\par}}
+\vspace{3pt}
+\hrule
+\vspace{4pt}
+
+% ------------------------------------------------------------------- 1 task --
+\section{Task definition}
+
+\lead{Input:} one molecule, supplied as a SMILES string and converted to an attributed graph in which atoms
+are nodes and bonds are edges --- node features $x \in \mathbb{Z}^{n \times 9}$, connectivity
+$\texttt{edge\_index} \in \mathbb{Z}^{2 \times 2m}$ and bond features $\texttt{edge\_attr} \in
+\mathbb{Z}^{2m \times 3}$ for $n$ atoms and $m$ bonds, each bond stored as two directed edges.
+\lead{Output:} one probability that the molecule penetrates the blood--brain barrier. \lead{Unit of
+analysis:} the whole molecule --- one prediction per molecule, never one per atom, and splits, metrics and
+error analysis are all per molecule. \lead{Task type:} graph-level binary classification.
+\lead{Labels:} the MoleculeNet BBBP target \texttt{p\_np} \cite{wu2018,martins2012}, where $y=1$ means the
+compound is labelled as penetrating and $y=0$ as non-penetrating; these are curated literature annotations
+aggregated from heterogeneous sources, not measurements on a new compound. \lead{Intended technical use:}
+benchmarking a learned graph representation against a non-neural fingerprint baseline, and quantifying how
+much an optimistic data split inflates that comparison. \lead{Scope:} nothing here establishes biological
+causality, compound safety or readiness for drug development.
+
+% ------------------------------------------------------------------- 2 data --
+\section{Dataset, quality control and inspection}
+
+\lead{Loading and validity.} The source is the PyTorch Geometric \texttt{MoleculeNet} BBBP
+loader \cite{fey2019}. The downloaded \texttt{BBBP.csv} holds \textbf{2{,}050} rows, but the loader silently
+discards \textbf{11} molecules RDKit cannot sanitise, so \texttt{len(dataset)} is already \textbf{2{,}039};
+reading the raw file alongside the loader is what makes those 11 visible, and taking \texttt{len(dataset)} at
+face value would report zero invalid graphs. Of the 2{,}039 loaded records RDKit parses every SMILES
+(\textbf{0} unparseable), none yields an empty graph (\textbf{0} with zero atoms) and no label is missing or
+non-finite (\textbf{0}), leaving \textbf{2{,}039} structurally valid records.
+
+\lead{Canonicalisation and duplicates.} Every valid SMILES was canonicalised with RDKit. This is what makes
+duplicate detection work: one molecule written two ways gives two raw strings but one canonical string, and
+a raw comparison would miss exactly those cases. The 2{,}039 records resolve to \textbf{1{,}975} distinct
+molecules, with \textbf{60} canonical structures occurring more than once and \textbf{64} redundant records.
+Several are found only by canonicalisation --- \smi{C1=CC=CC(=C1C(O)=O)OC(C)=O} and
+\smi{CC(=O)Oc1ccccc1C(O)=O} are the same molecule (aspirin) written two ways (Appendix~\ref{app:dups}).
+
+\lead{Label consistency and cleaning.} Of the 60 duplicated groups \textbf{50} agree with themselves and
+\textbf{10 disagree}, carrying both $y=0$ and $y=1$ for the same canonical structure; aspirin is one.
+Following the brief's rule, consistent groups were collapsed to one record and all \textbf{20} records of the
+10 conflicting groups were removed --- there is no principled way to pick the right label, and keeping either
+copy injects supervision already known to be wrong. \textbf{1{,}965 molecules} remain: \textbf{1{,}500
+positive (76.3\%)}, \textbf{465 negative (23.7\%)}. Both splits are built only after this step. The
+disagreement rate is not a pipeline artefact but a direct measurement of label noise, used again in
+Section~\ref{sec:limits}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{figures/molecules_report.png}
+\caption{Six retained molecules, three penetrating (top) and three non-penetrating (bottom). Canonical SMILES
+and label for each: \textbf{(1)} $y{=}1$ \smi{CC(C)NCC(O)COc1cccc2ccccc12.[Cl]};
+\textbf{(2)} $y{=}1$ \smi{CC(C)(C)OC(=O)CCCc1ccc(N(CCCl)CCCl)cc1};
+\textbf{(3)} $y{=}1$ \smi{CC1COc2c(N3CCN(C)CC3)c(F)cc3c(=O)c(C(=O)O)cn1c23};
+\textbf{(4)} $y{=}0$ \smi{CN1Cc2c(-c3noc(C(C)(O)CO)n3)ncn2-c2cccc(Cl)c2C1=O};
+\textbf{(5)} $y{=}0$ \smi{CN(C)Cc1ccc(CSCCNc2nc(=O)c(Cc3ccc4ccccc4c3)c[nH]2)o1};
+\textbf{(6)} $y{=}0$ \smi{CCNC(=NC\#N)NCCSCc1ncccc1Br}.}
+\label{fig:mols}
+\end{figure}
+
+\lead{Size distributions and one inspected graph.} Across the 1{,}965 retained molecules the atom count has
+mean 24.2, SD 10.7, median 23, range 2--132; the bond count has mean 26.1, SD 11.8, median 25, range 1--145
+(Figure~\ref{fig:sizes}). The molecules are small, which matters later: three rounds of message passing
+already cover much of a median molecule. The first retained graph,
+\smi{[Cl].CC(C)NCC(O)COc1cccc2ccccc12} (propranolol hydrochloride, $y=1$), gives \texttt{x.shape}
+$=(20,9)$, \texttt{edge\_index.shape} $=(2,40)$, \texttt{edge\_attr.shape} $=(40,3)$ and \texttt{y} $=[1.0]$:
+20 atoms with 9 feature columns each, 20 bonds stored twice as 40 directed edges with \texttt{edge\_attr}
+aligned to them, and a single molecule-level label rather than one value per atom.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/size_dist.png}
+\caption{Atom and bond count distributions by class; dotted line = overall median. The classes overlap almost
+completely in size, so size alone carries little signal and a model must use structure.}
+\label{fig:sizes}
+\end{figure}
+
+% --------------------------------------------------------------- 3 features --
+\section{Graph construction, feature encoding and batching}
+
+\lead{What the graph stores.} Atoms are nodes, bonds are edges, and every entry of \texttt{x} and
+\texttt{edge\_attr} is an integer \emph{category code}, not a quantity (Table~\ref{tab:features}):
+\texttt{atomic\_num} code 6 denotes carbon, and its lying between 5 and 7 implies no ordering a model should
+exploit. Treating these codes as continuous would invent an arithmetic --- ``nitrogen minus carbon equals
+one'' --- with no chemical meaning.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{The 9 categorical atom columns of \texttt{x} and 3 categorical bond columns of \texttt{edge\_attr},
+with the number of categories $k$ each may take (read from PyTorch Geometric's own feature maps, so the
+encoders cannot drift out of sync with the data).}
+\label{tab:features}
+\begin{tabular}{@{}llr@{\hspace{2.2em}}llr@{}}
+\toprule
+\multicolumn{3}{c}{\textbf{Atom features} (\texttt{x})} & \multicolumn{3}{c}{\textbf{Atom cont.} \,/\, \textbf{bond features} (\texttt{edge\_attr})} \\
+\cmidrule(r){1-3}\cmidrule(l){4-6}
+Column & Meaning & $k$ & Column & Meaning & $k$ \\
+\midrule
+\texttt{atomic\_num}     & chemical element               & 119 & \texttt{hybridization} & orbital hybridisation (SP, SP2, \dots) & 8 \\
+\texttt{chirality}       & local stereochemistry tag      & 9   & \texttt{is\_aromatic}  & atom in an aromatic system             & 2 \\
+\texttt{degree}          & bonded heavy-atom neighbours   & 11  & \texttt{is\_in\_ring}  & atom in any ring                       & 2 \\
+\texttt{formal\_charge}  & formal charge, offset $\geq 0$ & 12  & \texttt{bond\_type}    & single / double / triple / aromatic    & 22 \\
+\texttt{num\_hs}         & attached hydrogens             & 9   & \texttt{stereo}        & bond stereochemistry (E/Z, cis/trans)  & 6 \\
+\texttt{num\_radical\_electrons} & unpaired electrons     & 5   & \texttt{is\_conjugated}& bond in a conjugated system            & 2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lead{Encoding used: trainable embeddings.} Each categorical column gets its own 128-dimensional embedding
+table and the vectors are summed, separately for atoms and bonds --- the encoding used by the Open Graph
+Benchmark reference models \cite{hu2020}. Embeddings were chosen over one-hot because the nine atom columns
+span \textbf{177} categories in total (and the three bond columns a further 30): one-hot would present a
+sparse 177-dimensional vector to a linear layer whose job is then to compress it, whereas an embedding learns
+that compression directly. Either satisfies the requirement that codes stay unordered; this one is cheaper
+and is what the first layer would have to learn anyway. Codes are clamped to the published range before
+lookup, so an out-of-range code cannot index past the table.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.54\textwidth]{figures/structure_graph.png}
+\caption{Propranolol hydrochloride as a chemical structure (left) and as the node--edge graph the model
+receives (right). Node positions are RDKit's 2D depiction coordinates, so each atom sits in the same place in
+both panels.}
+\label{fig:structgraph}
+\end{figure}
+
+\lead{Correspondence between the two views (Figure~\ref{fig:structgraph}).} Every atom in the drawing is one
+node and every drawn bond is one edge, stored twice (once per direction), which is why 20 bonds give 40
+columns of \texttt{edge\_index}. The graph keeps connectivity and the atom and bond attributes and discards
+the drawing's geometry: bond lengths and angles on the page are a depiction convention, not data. The
+disconnected chloride counter-ion appears in both views as an isolated node with no edges --- a ``molecule''
+here may be a salt with several connected components.
+
+\lead{Batching.} A \texttt{DataLoader} with batch size 64 collates molecules into one disconnected
+super-graph. For the first batch: \texttt{x} is $(1522,9)$ --- 1{,}522 atoms across 64 molecules with 9
+feature columns; \texttt{edge\_index} is $(2,3276)$ --- 1{,}638 bonds as 3{,}276 directed edges, indices
+offset per molecule so molecules cannot exchange messages; \texttt{edge\_attr} is $(3276,3)$, aligned
+row-for-row with \texttt{edge\_index}; \texttt{batch} is $(1522,)$, one molecule index per atom with values
+$0\ldots63$; and \texttt{y} is $(64,)$ --- one label per \emph{molecule}, which is what makes the task
+graph-level. The \texttt{batch} vector is exactly what pooling consumes to return one vector per molecule.
+
+\lead{Integrity checks.} Four properties are asserted over the full loader rather than printed as a
+reassuring summary, so a violation halts execution: every batch label is finite; every graph in every batch
+has at least one atom (from \texttt{bincount} of \texttt{batch}); the label count equals the graph count in
+every batch; and no molecule or atom is lost between the graph list and the batches --- 1{,}965 of 1{,}965
+molecules and all 47{,}594 atoms accounted for. All four pass.
+
+% ----------------------------------------------------------------- 4 splits --
+\section{Random and scaffold-based splits}
+\label{sec:splits}
+
+Both strategies are 70:15:15 and generated from the single fixed seed \textbf{42}. Neither test subset was
+read, inspected or scored until Section~\ref{sec:eval}; every hyperparameter and threshold was fixed on
+validation data beforehand.
+
+\lead{Stratified random split.} Molecules are assigned individually, stratified on the label, so each subset
+reproduces the 76.3\% positive rate (Table~\ref{tab:splits}) and a metric difference between subsets reflects
+difficulty rather than a shifted class prior.
+
+\lead{Bemis--Murcko scaffold split \cite{bemis1996}.} Each molecule is reduced to its Bemis--Murcko framework
+--- ring systems plus the linkers joining them, side chains removed --- and molecules sharing a framework are
+kept together, so a whole scaffold group always lands in exactly one subset. Groups larger than half a
+held-out subset go to training, and the rest are shuffled under seed 42 before filling train, then
+validation, then test, following the balanced procedure of Yang et al.\ \cite{yang2019}.
+\lead{Invalid and acyclic molecules.} Invalid molecules were removed in Section~2, so none reaches the
+splitter. Acyclic molecules have an \emph{empty} Bemis--Murcko framework; rather than letting an empty string
+act as a scaffold shared by chemically unrelated compounds, they are mapped to one explicit sentinel group,
+so they travel together into a single subset instead of leaking across the boundary.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Molecule counts, class balance and scaffold counts for every subset. Scaffold counts are of distinct
+Bemis--Murcko frameworks; under the scaffold split no framework is shared between any two subsets.}
+\label{tab:splits}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Strategy & Subset & Molecules & Share & Positives & Positive prop. & Unique scaffolds \\
+\midrule
+Random   & train      & 1{,}375 & 0.700 & 1{,}050 & 0.764 & 773 \\
+Random   & validation & 295     & 0.150 & 225     & 0.763 & 225 \\
+Random   & test       & 295     & 0.150 & 225     & 0.763 & 226 \\
+\addlinespace[1.2pt]
+Scaffold & train      & 1{,}375 & 0.700 & 1{,}050 & 0.764 & 714 \\
+Scaffold & validation & 294     & 0.150 & 208     & 0.708 & 172 \\
+Scaffold & test       & 296     & 0.151 & 242     & 0.818 & 134 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lead{Verification.} For both strategies the union of the three index sets is exactly the 1{,}965 retained
+molecules with no repeats, the three index sets are pairwise disjoint, and no canonical SMILES appears in
+more than one subset. These three are asserted. A fourth --- no Bemis--Murcko scaffold shared across subsets
+--- passes for the scaffold split and \emph{fails by construction} for the random split, where \textbf{89}
+scaffolds are shared between train and test. That failure is not a bug; it is the quantity the scaffold split
+exists to remove, so it is reported rather than asserted.
+
+\begin{wrapfigure}{r}{0.40\textwidth}
+\vspace{-9pt}
+\centering
+\includegraphics[width=0.39\textwidth]{figures/similarity.png}
+\vspace{-7pt}
+\caption{Maximum Morgan--Tanimoto similarity of each test molecule to any training molecule.}
+\label{fig:sim}
+\vspace{-8pt}
+\end{wrapfigure}
+
+\lead{Why a random split is optimistic.} A random split assigns individual molecules, so a compound and its
+close analogue --- same scaffold, one substituent changed --- can land on opposite sides of the boundary. The
+model is then scored on a molecule it has effectively already seen, measuring interpolation inside a chemical
+series rather than generalisation to new chemistry. Pharmaceutical datasets make this acute: they are built
+from optimisation campaigns, many near-identical molecules around a few successful scaffolds. The effect is
+measurable here. Besides the 89 shared scaffolds, the maximum Morgan--Tanimoto similarity from each
+test molecule to its closest training molecule has \textbf{median 0.56 under the random split, 58.0\% of test
+molecules above 0.5}, against \textbf{median 0.33 and 29.1\%} under the scaffold split
+(Figure~\ref{fig:sim}). Over half the random-split test set has a near neighbour in training; the scaffold
+split halves that, and Section~\ref{sec:eval} shows what it costs each model.
+
+\lead{A deterministic scaffold split is not automatically a valid one.} Ordering scaffold groups purely by
+descending size, ties broken by dataset row order, is perfectly reproducible but degenerate on BBBP: once the
+large groups are consumed, validation and test fill with singleton scaffolds in file order, and because the
+source file is ordered by class the test subset comes out \textbf{100\% positive} (296 of 296), leaving
+ROC-AUC and specificity undefined (Appendix~\ref{app:degenerate}). Reproducibility and validity are different
+properties; the seeded balanced ordering above has both.
+
+% --------------------------------------------------------------- 5 baseline --
+\section{Non-neural fingerprint baseline}
+
+\lead{Representation.} Morgan/ECFP fingerprints from RDKit \cite{landrum2016}, \textbf{radius 2} (ECFP4,
+diameter $=2r$) and \textbf{2{,}048 bits}, chirality excluded. Each atom is given an identifier from its
+element and local environment, then re-hashed with its neighbours' identifiers for $r$ rounds, so after
+radius 2 each identifier summarises the circular substructure within two bonds; these are hashed into a
+fixed-length bit vector, where bit $i$ is set when some substructure hashes to $i$. The fingerprint is a
+presence/absence record of local substructures --- no learned chemistry, no 3D information, no protection
+against hash collisions --- deliberately a weaker representation than the graph model, and the standard
+non-neural reference for this task.
+
+\lead{Classifier and imbalance handling.} Logistic regression (scikit-learn, \texttt{liblinear},
+\texttt{max\_iter} 5000) fitted on \textbf{training molecules only}. $C$ and the class-weighting scheme were
+selected over $C \in \{0.01,0.1,1,10,100\} \times \{\texttt{None},\texttt{balanced}\}$ by validation ROC-AUC.
+\texttt{class\_weight="balanced"} derives weights from the training labels alone, so no validation or test
+information enters the model. It was selected for the scaffold split (validation ROC-AUC 0.915 against 0.912
+unweighted) but \emph{not} for the random split (0.909 unweighted against 0.908) --- a small, data-dependent
+difference that justifies selecting rather than assuming it.
+
+\lead{Threshold and freezing.} One decision threshold was chosen on validation over a 0.05--0.95 grid in
+steps of 0.01, maximising validation F1. F1 rather than accuracy: at 76\% positive an accuracy-tuned
+threshold drifts towards predicting ``penetrating'' for nearly everything, which scores well and detects
+nothing. Both $C$ and the threshold were frozen before the corresponding test subset was scored, and each
+test subset was scored exactly once.
+
+\lead{Reproduction.} Seed \textbf{42} throughout (fingerprints are deterministic; the seed fixes the solver
+and the split). Selected settings: random split $C=0.1$, no class weighting, threshold \textbf{0.56};
+scaffold split $C=0.1$, \texttt{balanced} weighting, threshold \textbf{0.55}. With the same seed and the
+package versions pinned in \texttt{requirements.txt}, both runs reproduce exactly.
+
+% -------------------------------------------------------------------- 6 gnn --
+\section{Graph neural network}
+
+\lead{Architecture.} Atom encoder $\rightarrow$ 3 GINEConv blocks, each with batch normalisation, ReLU and
+dropout 0.3 $\rightarrow$ global mean pooling $\rightarrow$ two-layer MLP head $\rightarrow$ one logit per
+molecule. GINEConv \cite{hu2020} was chosen because bond features enter the message itself rather than being
+appended afterwards:
+\vspace{-3pt}
+\[
+h_v \leftarrow \mathrm{MLP}\Big((1+\epsilon)\,h_v + \textstyle\sum_{u \in \mathcal{N}(v)}
+\mathrm{ReLU}\big(h_u + e_{uv}\big)\Big),
+\]
+\vspace{-9pt}
+
+so a neighbour's contribution depends on the bond through which it is reached --- an aromatic and a single
+bond to the same neighbour produce different messages. \lead{Node-feature encoding:} the 9 categorical atom
+columns, each through its own 128-dimensional embedding, summed. \lead{Edge-feature encoding:} the 3 bond
+columns likewise, with a \emph{separate} bond encoder per layer (as in the OGB reference models) so each
+round of message passing can read the bond attributes it needs at that depth; $\epsilon$ is trainable.
+\lead{Pooling:} global mean over each molecule's atoms --- size-invariant, where a sum would score a large
+molecule differently merely for being large. \lead{Parameter count: 242{,}564} trainable parameters --- atom encoder 22{,}656,
+three bond encoders 11{,}520, three GINEConv blocks 199{,}299, batch-norm 768, head 8{,}321.
+
+\lead{Training configuration and justification.} \emph{Loss:} \texttt{BCEWithLogitsLoss} with
+$\texttt{pos\_weight}=n_{\text{neg}}/n_{\text{pos}}=0.310$, estimated on \emph{training} labels only; BBBP
+leans positive, so this weight is below 1 and damps the majority class rather than letting the model win on
+the prior. \emph{Optimiser:} Adam, lr $10^{-3}$, weight decay $10^{-5}$ --- a robust default for small graph
+models, with mild decay given only 1{,}375 training molecules. \emph{Batch size:} 64, large enough for stable
+batch-norm statistics while keeping steps frequent. \emph{Epoch budget:} up to 150, a generous ceiling with
+early stopping deciding the real length. \emph{Early stopping:} patience 25 on validation ROC-AUC, best
+checkpoint restored before any test data is touched; ROC-AUC is threshold-free, so selection cannot interact
+with the threshold chosen afterwards. \emph{Threshold:} validation F1 on the same grid as the baseline, then
+frozen, so both models are tuned identically. No test subset influenced any of these choices.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.74\textwidth]{figures/curves_combined.png}
+\caption{Learning curves for all six runs (3 seeds $\times$ 2 strategies); colour denotes the split strategy,
+the three traces per colour are the three seeds, dots mark the epoch selected by early stopping. Runs end at
+different epochs because patience triggers at different times.}
+\label{fig:curves}
+\end{figure}
+
+\lead{Fit diagnosis (Figure~\ref{fig:curves}; read without reference to any test result).} Training loss
+falls smoothly from the first epoch and validation loss follows it initially, so the model is \emph{not}
+underfitting --- capacity is sufficient. Validation loss then flattens and drifts upward while training loss
+keeps falling, and the gap between training and validation ROC-AUC opens over the same region (scaffold seed
+2 reaches training 0.977 against validation 0.947): the signature of \emph{mild overfitting} on 1{,}375
+training molecules. Validation ROC-AUC is visibly jagged between consecutive epochs --- \emph{instability} of
+the metric rather than of the optimisation, since with a 294-molecule validation subset containing about 86
+negatives a handful of molecules changing rank moves ROC-AUC by several thousandths. Early stopping with a
+restored checkpoint keeps the selected model on the useful side of that drift, and the selected epochs
+(6--60) sit well inside the 150-epoch ceiling in every run, so the budget is not the binding constraint.
+
+\lead{Seeds.} Each strategy was run with seeds \textbf{0, 1, 2}, varying initialisation and batch order while
+holding the split fixed; per-seed results in Appendix~\ref{app:perseed}, aggregate in
+Table~\ref{tab:comparison}.
+
+% ------------------------------------------------------------------- 7 eval --
+\section{Evaluation}
+\label{sec:eval}
+
+Each test subset was scored exactly once, with hyperparameters and threshold already frozen on the
+corresponding validation subset. Threshold-dependent metrics use only those frozen thresholds; ROC-AUC and
+PR-AUC are threshold-free.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Final test-set comparison, all six required metrics. Baseline rows are a single evaluation; GNN rows
+are mean $\pm$ SD over seeds 0, 1, 2 (per-seed values in Appendix~\ref{app:perseed}). Thresholds were
+selected on the corresponding validation subset only.}
+\label{tab:comparison}
+\begin{tabular}{@{}ll c cccccc@{}}
+\toprule
+Model & Split & Threshold & ROC-AUC & PR-AUC & Accuracy & Sensitivity & Specificity & F1 \\
+\midrule
+Fingerprint + LR & random   & 0.56 & 0.889 & 0.951 & 0.878 & 0.960 & 0.614 & 0.923 \\
+Fingerprint + LR & scaffold & 0.55 & 0.833 & 0.951 & 0.767 & 0.769 & 0.759 & 0.844 \\
+GNN (GINEConv)   & random   & 0.25\,$\pm$\,0.10 & 0.894\,$\pm$\,0.006 & 0.962\,$\pm$\,0.001 & 0.855\,$\pm$\,0.011 & 0.939\,$\pm$\,0.032 & 0.586\,$\pm$\,0.086 & 0.908\,$\pm$\,0.008 \\
+GNN (GINEConv)   & scaffold & 0.45\,$\pm$\,0.10 & 0.888\,$\pm$\,0.024 & 0.968\,$\pm$\,0.010 & 0.848\,$\pm$\,0.024 & 0.883\,$\pm$\,0.027 & 0.691\,$\pm$\,0.011 & 0.905\,$\pm$\,0.016 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.53\textwidth]{figures/eval.png}
+\\[2pt]
+\includegraphics[width=0.57\textwidth]{figures/eval_2.png}
+\caption{Top: ROC and precision--recall curves for the four final test evaluations. Bottom: the corresponding
+confusion matrices at the frozen thresholds. For the GNN the median-ROC-AUC seed is shown so that no single
+lucky or unlucky seed stands in for the model; all six per-seed results are in Appendix~\ref{app:perseed}.
+The PR chance level is the test prevalence, which differs between splits (0.76 random, 0.82 scaffold).}
+\label{fig:eval}
+\end{figure}
+
+\lead{Baseline against GNN.} Under the random split the two are indistinguishable on ROC-AUC: 0.889 for the
+baseline against $0.894\pm0.006$ for the GNN, a gap of 0.005 against a seed spread of 0.006. On this evidence
+\emph{the GNN does not earn its extra complexity under a random split} --- 242{,}564 trained parameters
+against a linear model on a hashed bit vector --- and saying so matters more than assuming a graph model must
+win. Under the scaffold split a difference does appear --- the GNN holds
+$0.888\pm0.024$ while the baseline falls to 0.833 --- and the GNN's PR-AUC is higher under both splits. The
+supported claim is therefore narrower than ``GNNs are better'': \emph{the learned representation degrades
+less when the test chemistry is genuinely new}, which is the regime that matters prospectively.
+
+\lead{Random against scaffold.} The baseline loses 0.056 ROC-AUC when the split stops supplying close
+analogues, consistent with the leakage measured in Section~\ref{sec:splits}: a fingerprint model classifies
+largely by matching substructures it has already seen, so removing shared scaffolds removes much of what it
+relies on. The GNN's mean barely moves ($0.894 \rightarrow 0.888$) but its seed spread widens fourfold
+($\pm0.006 \rightarrow \pm0.024$) --- the honest caveat, since with a 296-molecule test subset of which only
+54 are negative, differences of this size are not resolved by three seeds. The \emph{direction} of the shift
+also differs by model, which a single headline number hides: between splits the baseline trades sensitivity
+for specificity ($0.960/0.614 \rightarrow 0.769/0.759$) while the GNN moves far less
+($0.939/0.586 \rightarrow 0.883/0.691$). Specificity is the weakest metric for both models under both splits,
+as the confusion matrices show directly: the negative class is small and both models over-predict
+penetration.
+
+\lead{Seed variation against split effect.} These are different sources of variation and should not be
+conflated. Changing the seed with the split fixed moves scaffold-split ROC-AUC by $\pm0.024$; changing the
+split strategy moves the baseline by 0.056 and the GNN's mean by 0.006. The split effect is therefore clearly
+larger than seed noise for the baseline and \emph{smaller} than seed noise for the GNN. Any claim that the
+GNN outperforms the baseline under the random split is unsupported by this evidence; the claim that the
+baseline degrades more under scaffold splitting is supported.
+
+\lead{What this does not show.} These numbers describe agreement with two thousand literature labels of mixed
+provenance under splits of one dataset. They say nothing about whether a prediction would hold for a new
+chemical series, an in-vivo measurement or any clinical question: benchmark performance is not evidence of
+biological usefulness.
+
+% ----------------------------------------------------------------- 8 errors --
+\section{Error, similarity and limitations analysis}
+\label{sec:limits}
+
+\lead{Selected errors.} The scaffold-split test set was examined with the median-ROC-AUC seed (seed 0, test
+ROC-AUC 0.887, frozen threshold 0.42). The two most confident false positives and false negatives appear in
+Figure~\ref{fig:errors} with labels and probabilities, each beside its most Tanimoto-similar training
+molecule. Confident errors were chosen deliberately: a mistake at $p=0.99$ is diagnostic in a way one at
+$p=0.43$ is not.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.69\textwidth]{figures/error_pairs_wide.png}
+\caption{Two false positives (left two column-pairs) and two false negatives (right two column-pairs) from
+the scaffold-split test set, each beside its nearest training molecule by Morgan--Tanimoto similarity.
+Legends give the true label $y$, the model's probability $p$ and the similarity. In all four cases the
+nearest training molecule carries the \emph{opposite} label and the model's prediction follows the neighbour.}
+\label{fig:errors}
+\end{figure}
+
+\lead{Does similarity explain the errors?} Yes, and consistently in one direction. In all four cases the
+nearest training molecule carries the opposite label to the test molecule, and in all four the model's
+probability on that neighbour matches its probability on the test molecule rather than the test molecule's
+true label. The false negatives are clearest. The first is a cephem ($\beta$-lactam) with a mandeloyl side
+chain; its nearest training molecule at Tanimoto \textbf{0.71} is the same skeleton with the same side
+chain, differing only in the heteroaryl thiol at C-3 --- labelled non-penetrating, scored 0.022, against
+0.019 for the test molecule, which is labelled penetrating. The second is a
+tricyclic fluoroquinolone carboxylic acid whose nearest neighbour at Tanimoto \textbf{0.57} is another
+fluoroquinolone differing in ring fusion and $N$-substituent, again labelled non-penetrating and again scored
+near 0.03. The false positives behave identically in reverse: a lipophilic ester at Tanimoto 0.35 from a
+training ester labelled penetrating is given $p=1.00$.
+
+\lead{Interpretation.} The model reproduces its nearest training neighbourhood faithfully; the neighbourhood
+is simply the wrong guide for these molecules. This is the activity-cliff problem --- a small peripheral
+change flips the property while leaving the fingerprint, and the learned representation, almost unchanged. It
+also explains the \emph{confidence}: these are not hesitant predictions near the 0.42 threshold but
+probabilities of 0.02 and 1.00, because the local neighbourhood is dense and label-consistent in training.
+The consequence is worth stating plainly: high similarity to the training set does \emph{not} imply a
+reliable prediction here, which undercuts using an applicability-domain similarity check as a confidence
+proxy --- if anything, the most confident errors have the closest neighbours.
+
+\lead{Limitations.}
+\begin{enumerate}
+\item \textbf{Label uncertainty.} BBBP labels are aggregated from heterogeneous literature using different
+assays, species and thresholds for ``penetrating''. Section~2 found 60 molecules recorded more than once, of
+which \emph{10 disagree with themselves} --- direct, quantified evidence of noise in the supervision. A model
+cannot be more reliable than its labels, and 10 self-contradictions among 60 observable duplicates gives no
+reason to assume the remaining 1{,}905 singly-recorded molecules are noise-free.
+\item \textbf{Dataset size and class imbalance.} 1{,}965 usable molecules, 76\% positive, leave roughly 295
+test molecules of which only about 54 are negative. Specificity is therefore estimated from a few dozen
+molecules and moves substantially when a handful of predictions change --- visible as the $\pm0.086$
+specificity spread across random-split seeds. The reported standard deviations understate total uncertainty:
+they vary only the seed and hold the split fixed, so split-to-split variation is not estimated at all.
+\item \textbf{No external experimental validation.} Every number is retrospective agreement with one
+benchmark file. Nothing was tested against an independent assay, a prospective measurement or a different
+chemical library, so measured performance is a property of this dataset and these splits, not of the
+underlying chemistry.
+\item \textbf{Narrow representation.} The graphs encode 2D topology only --- no conformation, protonation
+state, tautomer, dose or active-transport interaction --- while penetration is an in-vivo property involving
+passive diffusion, efflux transporters such as P-glycoprotein and metabolic stability.
+\end{enumerate}
+
+\lead{Not causality, not clinical suitability.} The model learns a statistical association between 2D
+substructure patterns and a literature label, identifying no mechanism, so no result supports a causal claim
+about \emph{why} a compound crosses the barrier --- the error analysis shows it following substructure
+neighbourhoods, correlation operating as designed. Nor does benchmark performance establish fitness
+for any decision about a real compound: that would require prospective validation, assay-level error
+characterisation, calibrated probabilities and an explicit applicability domain; the appropriate reading is a
+representation-learning comparison on a public benchmark.
+
+\begin{thebibliography}{9}\footnotesize
+\setlength{\itemsep}{0.5pt}
+\bibitem{wu2018} Z. Wu, B. Ramsundar, E. N. Feinberg, et al. MoleculeNet: a benchmark for molecular machine
+learning. \emph{Chemical Science}, 9(2):513--530, 2018. doi:10.1039/C7SC02664A.
+\bibitem{martins2012} I. F. Martins, A. L. Teixeira, L. Pinheiro, A. O. Falcao. A Bayesian approach to
+in silico blood-brain barrier penetration modeling. \emph{J. Chem. Inf. Model.}, 52(6):1686--1697, 2012.
+doi:10.1021/ci300124c.
+\bibitem{fey2019} M. Fey, J. E. Lenssen. Fast graph representation learning with PyTorch Geometric.
+\emph{ICLR Workshop on Representation Learning on Graphs and Manifolds}, 2019. arXiv:1903.02428.
+\bibitem{bemis1996} G. W. Bemis, M. A. Murcko. The properties of known drugs. 1. Molecular frameworks.
+\emph{J. Med. Chem.}, 39(15):2887--2893, 1996. doi:10.1021/jm9602928.
+\bibitem{landrum2016} G. Landrum et al. RDKit: open-source cheminformatics. \url{https://www.rdkit.org/}, 2016.
+\bibitem{hu2020} W. Hu, B. Liu, J. Gomes, M. Zitnik, P. Liang, V. Pande, J. Leskovec. Strategies for
+pre-training graph neural networks. \emph{ICLR}, 2020. (GINEConv edge-aware message passing; atom and bond
+embedding encoders.)
+\bibitem{yang2019} K. Yang, K. Swanson, W. Jin, et al. Analyzing learned molecular representations for
+property prediction. \emph{J. Chem. Inf. Model.}, 59(8):3370--3388, 2019. (Balanced scaffold split.)
+\end{thebibliography}
+
+% ---------------------------------------------------------------- appendix ---
+\appendix
+\newpage
+\section{Per-seed GNN test results}
+\label{app:perseed}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{@{}llrrrrrrrrrr@{}}
+\toprule
+Split & Seed & Sel.\ epoch & val AUC & train AUC & Thr. & ROC-AUC & PR-AUC & Acc. & Sens. & Spec. & F1 \\
+\midrule
+random   & 0 & 6  & 0.907 & 0.949 & 0.32 & 0.895 & 0.961 & 0.847 & 0.902 & 0.671 & 0.900 \\
+random   & 1 & 27 & 0.906 & 0.968 & 0.29 & 0.899 & 0.963 & 0.868 & 0.956 & 0.586 & 0.917 \\
+random   & 2 & 18 & 0.912 & 0.941 & 0.14 & 0.888 & 0.962 & 0.851 & 0.960 & 0.500 & 0.908 \\
+\addlinespace[1.2pt]
+scaffold & 0 & 18 & 0.952 & 0.957 & 0.42 & 0.887 & 0.967 & 0.872 & 0.909 & 0.704 & 0.921 \\
+scaffold & 1 & 32 & 0.957 & 0.968 & 0.37 & 0.912 & 0.979 & 0.848 & 0.884 & 0.685 & 0.905 \\
+scaffold & 2 & 60 & 0.947 & 0.977 & 0.56 & 0.864 & 0.958 & 0.824 & 0.855 & 0.685 & 0.888 \\
+\bottomrule
+\end{tabular}
+\caption{All six GNN runs, each scored once on its test subset at its own frozen threshold. ``Sel.\ epoch''
+is the epoch restored by early stopping; ``val AUC'' and ``train AUC'' are measured at that epoch and were
+the only quantities used for selection.}
+\end{table}
+
+\vspace{-4pt}
+The thresholds selected on validation vary considerably between seeds (0.14--0.56). This follows from
+selecting on F1 over a fine grid with a small validation subset: the F1 surface is flat near its maximum, so
+the argmax moves even when the ranking of molecules barely changes. It is a further reason to read the
+threshold-free metrics as the more stable comparison, and it is the mechanism behind the large specificity
+spread in Table~\ref{tab:comparison}.
+
+\section{The degenerate size-ordered scaffold split}
+\label{app:degenerate}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Subset & Molecules & Positives & Positive proportion & Unique scaffolds \\
+\midrule
+train      & 1{,}375 & 1{,}013 & 0.737 & 430 \\
+validation & 294     & 191     & 0.650 & 294 \\
+test       & 296     & 296     & \textbf{1.000} & 296 \\
+\bottomrule
+\end{tabular}
+\caption{Scaffold groups ordered strictly by descending size, ties broken by dataset row order. The result is
+deterministic and the scaffold guarantee still holds, but the test subset contains no negative molecules, so
+ROC-AUC, PR-AUC and specificity are undefined. Reported to justify the seeded balanced ordering used in
+Section~\ref{sec:splits}.}
+\end{table}
+
+\section{Duplicate molecules detected by canonicalisation}
+\label{app:dups}
+
+Examples of the 60 canonical structures occurring more than once. The first four are label-consistent and
+were collapsed to one record; the fifth is one of the 10 conflicting groups, all of whose records were
+removed.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Canonical SMILES & Original SMILES recorded & Labels & Action \\
+\midrule
+\smi{C=COC=C} & \smi{C(=C)OC=C}, \smi{C=COC=C} & \{1\} & collapsed \\
+\smi{CC(=O)NCCCOc1cccc(CN2CCCCC2)c1} & two spellings of the piperidine ring & \{1\} & collapsed \\
+\smi{CC(=O)Nc1ccc(O)cc1} & \smi{CC(=O)Nc1ccc(O)cc1}, \smi{N(C(=O)C)C1=CC=C(O)C=C1} & \{1\} & collapsed \\
+\smi{CC(=O)Nc1nnc(S(N)(=O)=O)s1} & \smi{CC(=O)Nc1sc(nn1)[S](N)(=O)=O}, \smi{CC(NC1=NN=C(S1)[S](N)(=O)=O)=O} & \{1\} & collapsed \\
+\smi{CC(=O)Oc1ccccc1C(=O)O} & \smi{C1=CC=CC(=C1C(O)=O)OC(C)=O}, \smi{CC(=O)Oc1ccccc1C(O)=O} & \{0,\,1\} & \textbf{removed} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Reproducibility}
+
+Fixed seed \textbf{42} for dataset preparation, both splits and the baseline; GNN seeds \textbf{0, 1, 2}.
+Every hyperparameter lives in \texttt{src/config.py} as the single source of truth. Training runs on CPU by
+default: BBBP molecules are small (median 23 atoms), so kernel-launch overhead dominates and Apple MPS
+measured about $36\times$ slower than CPU on this workload; the full experiment (6 GNN runs plus 2 baselines)
+takes about two minutes. The executed notebook is byte-reproducible --- two consecutive full runs produced
+identical output including rendered figures, apart from Jupyter's wall-clock timestamps --- so re-running it
+and inspecting \texttt{git diff} is a usable verification rather than a wall of spurious changes. Run order,
+environment and package versions are given in \texttt{README.md} and \texttt{requirements.txt}.
+
+\end{document}
