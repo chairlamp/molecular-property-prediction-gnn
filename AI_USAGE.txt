@@ -1,0 +1,11 @@
+AI DEVELOPMENT ASSISTANCE
+
+AI tools were used as development aids while building this educational project on blood-brain barrier penetration (BBBP) prediction. The project uses machine learning to classify molecules from their molecular graphs and compares a bond-aware GINEConv graph neural network with a Morgan-fingerprint and logistic-regression baseline.
+
+AI assistance supported planning, implementation, debugging, and documentation of parts of the Python workflow. This included work related to loading and checking the BBBP dataset, processing molecular structures and features, constructing graph batches, and creating stratified random and Bemis-Murcko scaffold splits. It also supported implementation and refinement of the graph neural network, including atom and bond feature embeddings, GINEConv layers, graph-level pooling, and the classification head.
+
+AI assistance also supported parts of the model-training and evaluation workflow, such as multi-seed experiments, early stopping, validation-based model and threshold selection, evaluation metrics, comparison with the fingerprint baseline, error analysis, and visualisation. It was used to help organise and explain parts of the notebook and project documentation.
+
+AI suggestions and generated code were reviewed and adapted rather than accepted without checking. The project was run and its outputs examined. Experimental choices—including the comparison between random and scaffold splits, the use of validation data for model and threshold selection, and the interpretation of test results—were considered as part of the project work. The results and conclusions were reviewed before inclusion in the report.
+
+AI assistance did not replace responsibility for the project’s design, code review, experiments, analysis, or conclusions. The project is an educational benchmark experiment and is not intended for drug-development or clinical decision-making.
